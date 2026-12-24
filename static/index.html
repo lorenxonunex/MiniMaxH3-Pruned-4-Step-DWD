@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniMax H3 DWD Lab · Decoding Without a Decoder (H3 Pruned)</title>
+<style>
+  :root {
+    --bg: #0b1120; --panel: #111a2e; --border: #1e293b;
+    --text: #e2e8f0; --muted: #94a3b8;
+    --accent: #38bdf8; --green: #10b981; --amber: #f59e0b; --purple: #a855f7; --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  header {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    padding: 12px 20px; background: #0f172a; border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .status-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; background: #1e293b; color: #cbd5e1; font-weight: 600; }
+  .pill.info { background: rgba(56,189,248,0.16); color: #7dd3fc; }
+  .pill.ok { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+  .pill.warn { background: rgba(245,158,11,0.18); color: #fcd34d; }
+
+  main { max-width: 1520px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 1050px) { .grid-2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+  .card h2 {
+    margin: 0 0 12px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.7px;
+    color: var(--accent); display: flex; align-items: center; justify-content: space-between;
+  }
+  label { display: block; font-size: 11.5px; color: var(--muted); margin: 8px 0 4px 0; font-weight: 600; }
+  textarea, select, input[type=number], input[type=text] {
+    width: 100%; background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+    color: #f8fafc; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  }
+  textarea { min-height: 78px; resize: vertical; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .btn-row { display: flex; gap: 8px; margin-top: 14px; }
+  button {
+    border: none; border-radius: 8px; padding: 10px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff; flex: 1; }
+  .btn-ghost { background: #1e293b; color: #cbd5e1; }
+
+  .activity-badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 800; background: #1e293b; color: #94a3b8;
+  }
+  .activity-badge.running { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+  .activity-badge.done { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+  .activity-badge.error { background: rgba(239,68,68,0.2); color: #fca5a5; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .stages { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 12px; }
+  @media (max-width: 900px) { .stages { grid-template-columns: repeat(3, 1fr); } }
+  .stage-box { background: #0f172a; border: 1px solid var(--border); border-radius: 9px; padding: 9px 8px; text-align: center; }
+  .stage-box.active { border-color: var(--accent); background: rgba(56,189,248,0.12); }
+  .stage-box.done { border-color: rgba(16,185,129,0.65); background: rgba(16,185,129,0.08); }
+  .st-idx { font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+  .st-name { font-size: 12px; font-weight: 700; margin: 2px 0; color: #f8fafc; }
+  .st-time { font-size: 11px; color: var(--accent); font-family: monospace; }
+
+  .progress-wrap { background: #0f172a; border: 1px solid var(--border); border-radius: 999px; height: 12px; overflow: hidden; margin-bottom: 8px; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #0284c7, #38bdf8, #10b981); transition: width 0.25s; }
+  .live-msg { font-size: 12.5px; display: flex; justify-content: space-between; margin-bottom: 8px; font-family: monospace; }
+  .live-feed {
+    background: #060a14; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    height: 115px; overflow-y: auto; font-family: monospace; font-size: 11.5px; color: #93c5fd; margin-bottom: 10px;
+  }
+  .preview-stage { background: #060a14; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .preview-stage img { max-width: 100%; max-height: 220px; border-radius: 6px; margin: 0 auto; display: none; }
+  .step-strip { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; }
+  .step-thumb { flex: 0 0 auto; width: 150px; background: #0f172a; border: 1px solid var(--border); border-radius: 7px; padding: 5px; font-size: 11px; color: var(--muted); }
+  .step-thumb img { width: 100%; border-radius: 4px; display: block; margin-bottom: 4px; }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 1000px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+  .kpi { background: #0f172a; border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 8px; padding: 10px; }
+  .kpi.green { border-top-color: var(--green); }
+  .kpi.amber { border-top-color: var(--amber); }
+  .kpi.purple { border-top-color: var(--purple); }
+  .k-lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+  .k-val { font-size: 18px; font-weight: 800; color: #fff; margin: 2px 0; font-family: monospace; }
+  .k-sub { font-size: 11px; color: var(--muted); }
+
+  .video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  .video-card { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .video-card h3 { margin: 0 0 8px 0; font-size: 13px; display: flex; justify-content: space-between; }
+  video { width: 100%; border-radius: 6px; background: #000; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; background: #0f172a; }
+  tr:hover td { background: rgba(56,189,248,0.06); cursor: pointer; }
+  .log-box { background: #060a14; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: monospace; font-size: 11.5px; max-height: 220px; overflow-y: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>
+    <span>⚡ MiniMax H3 DWD Lab</span>
+    <span class="pill info">Decoding Without a Decoder · H3 Pruned 20B + SolH3DWDHead (589M)</span>
+  </h1>
+  <div class="status-bar">
+    <span id="pill-gpu" class="pill">GPU: cargando...</span>
+    <span id="pill-h3" class="pill">H3 Pruned: en espera</span>
+    <span id="pill-dwd" class="pill ok">SolH3DWDHead: pi-H3 oficial (3.6 GB)</span>
+  </div>
+</header>
+
+<main>
+  <div class="grid-2">
+    <div class="card">
+      <h2>Configuración MiniMax-H3 Pruned</h2>
+      <label>Prompt de Video + Audio Sincronizado</label>
+      <textarea id="prompt">A cinematic medium shot of a sleek red vintage sports car driving along a sunlit coastal highway at golden hour, ocean waves crashing below the cliffs, warm sunlight glinting off the hood, crisp detail and realistic engine hum.</textarea>
+
+      <div class="row-2">
+        <div>
+          <label>Modo de Decodificación</label>
+          <select id="decode_mode">
+            <option value="ab_compare" selected>A/B: H3 VAE Nativo vs SolH3DWDHead (0% VAE)</option>
+            <option value="dwd_only">Solo H3-DWD (100% Sin VAE Decoder)</option>
+            <option value="vae_native">Baseline: H3 Native Video VAE</option>
+          </select>
+        </div>
+        <div>
+          <label>Adaptador pi-H3 sobre H3 Pruned</label>
+          <select id="adapter_mode">
+            <option value="head_only" selected>Solo Cabeza SolH3DWDHead (H3 Fused 4-Step intacto)</option>
+            <option value="pi_h3_4step">Full pi-H3 4-Step Adapter (LoRA + AdaLN + SolH3)</option>
+            <option value="pi_h3_2step">Full pi-H3 2-Step Adapter (2 pasos · 0% VAE)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row-3">
+        <div>
+          <label>Resolución (÷32)</label>
+          <select id="resolution">
+            <option value="1280x704">1280×704 (720p)</option>
+            <option value="1152x640">1152×640 (640p)</option>
+            <option value="864x480" selected>864×480 (480p rápido)</option>
+            <option value="640x384">640×384 (test rápido)</option>
+          </select>
+        </div>
+        <div>
+          <label>Duración (H3 17k+5)</label>
+          <select id="num_frames">
+            <option value="124" selected>124f (5.2 s)</option>
+            <option value="141">141f (5.9 s)</option>
+            <option value="175">175f (7.3 s)</option>
+            <option value="243">243f (10.1 s)</option>
+          </select>
+        </div>
+        <div>
+          <label>Pasos DiT</label>
+          <select id="sampling_steps">
+            <option value="2">2 pasos</option>
+            <option value="4" selected>4 pasos</option>
+            <option value="8">8 pasos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row-3">
+        <div>
+          <label>Seed</label>
+          <input id="seed" type="number" value="42">
+        </div>
+        <div>
+          <label>RTX VSR (post DWD)</label>
+          <select id="rtx_vsr_scale">
+            <option value="0" selected>Desactivado</option>
+            <option value="1.5">RTX VSR 1.5× ULTRA</option>
+            <option value="2.0">RTX VSR 2.0× ULTRA</option>
+          </select>
+        </div>
+        <div>
+          <label>Etiqueta</label>
+          <input id="tag" type="text" placeholder="ej: h3_test1">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-gen" class="btn-primary" onclick="startGenerate()">▶ Generar &amp; Cronometrar H3</button>
+        <button class="btn-ghost" onclick="unloadModel()" title="Liberar VRAM">🧹</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span style="display:flex;align-items:center;gap:10px;">
+          <span>Desarrollo Paso a Paso en Vivo (MiniMax-H3 Pruned)</span>
+          <span id="act-badge" class="activity-badge"><span class="dot"></span><span id="act-text">EN ESPERA</span></span>
+        </span>
+        <span id="live-pct" style="font-family:monospace;color:#f8fafc;">0%</span>
+      </h2>
+
+      <div class="stages">
+        <div class="stage-box" id="st-loading"><div class="st-idx">Paso 0</div><div class="st-name">H3 Pruned</div><div class="st-time" id="t-loading">—</div></div>
+        <div class="stage-box" id="st-text_encode"><div class="st-idx">Paso 1</div><div class="st-name">Qwen3-VL</div><div class="st-time" id="t-text_encode">—</div></div>
+        <div class="stage-box" id="st-dit"><div class="st-idx">Paso 2</div><div class="st-name">H3 DiT</div><div class="st-time" id="t-dit">—</div></div>
+        <div class="stage-box" id="st-capture_tokens"><div class="st-idx">Paso 3</div><div class="st-name">Tokens h</div><div class="st-time" id="t-capture">5376-d</div></div>
+        <div class="stage-box" id="st-decode"><div class="st-idx">Paso 4</div><div class="st-name">VAE / SolH3</div><div class="st-time" id="t-decode">—</div></div>
+        <div class="stage-box" id="st-done"><div class="st-idx">Paso 5</div><div class="st-name">MP4 + Audio</div><div class="st-time" id="t-total">—</div></div>
+      </div>
+
+      <div class="progress-wrap"><div id="progress-bar" class="progress-bar"></div></div>
+      <div class="live-msg">
+        <span id="live-message">Esperando inicio de prueba MiniMax-H3...</span>
+        <span id="live-timer" style="color:var(--accent);font-weight:800;">0.0s</span>
+      </div>
+      <div id="live-feed" class="live-feed"><div>Listo. Aquí verás cada paso en vivo de H3 Pruned + SolH3DWDHead.</div></div>
+
+      <div class="preview-stage">
+        <img id="live-preview-img">
+        <div id="preview-empty" style="color:var(--muted);font-size:12px;padding:12px;">Preview por paso aparecerá aquí durante la generación.</div>
+        <div id="step-strip" class="step-strip"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span>Resultado Cronometrado &amp; Comparativa H3 VAE vs SolH3DWDHead (0% VAE)</span><span id="selected-run-id" style="color:var(--muted);font-size:11px;">—</span></h2>
+    <div class="kpi-row">
+      <div class="kpi"><div class="k-lbl">H3 DiT Total</div><div class="k-val" id="m-dit">—</div><div class="k-sub" id="m-dit-sub">Pruned 20B INT8</div></div>
+      <div class="kpi amber"><div class="k-lbl">H3 VAE Nativo</div><div class="k-val" id="m-vae">—</div><div class="k-sub">3.0 GB INT8 ConvRot</div></div>
+      <div class="kpi green"><div class="k-lbl">SolH3DWDHead (0% VAE)</div><div class="k-val" id="m-dwd">—</div><div class="k-sub" id="m-speedup">Speedup decode</div></div>
+      <div class="kpi purple"><div class="k-lbl">PSNR / SSIM</div><div class="k-val" id="m-psnr">—</div><div class="k-sub" id="m-ssim">—</div></div>
+      <div class="kpi purple"><div class="k-lbl">LPIPS / Flicker</div><div class="k-val" id="m-lpips">—</div><div class="k-sub" id="m-flicker">—</div></div>
+      <div class="kpi"><div class="k-lbl">Total / VRAM Pico</div><div class="k-val" id="m-total">—</div><div class="k-sub" id="m-vram">RTX 3060 12GB</div></div>
+    </div>
+    <div id="video-grid" class="video-grid"></div>
+  </div>
+
+  <div class="card">
+    <h2>Historial de Benchmarks MiniMax-H3 (logs/benchmarks.jsonl)</h2>
+    <table>
+      <thead><tr><th>ID / Fecha</th><th>Modo / Adapter</th><th>Res / Dur</th><th>DiT</th><th>H3 VAE</th><th>SolH3 (0% VAE)</th><th>Speedup</th><th>PSNR / SSIM / LPIPS</th><th>Total</th></tr></thead>
+      <tbody id="bench-body"><tr><td colspan="9" style="color:var(--muted);">Aún no hay benchmarks de MiniMax-H3.</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Logs en Vivo (logs/runs.log)</h2>
+    <div id="log-box" class="log-box">Cargando logs...</div>
+  </div>
+</main>
+
+<script>
+let jobRunning = false, jobStartedAt = null, benchmarksCache = [];
+const fmtS = (v) => (v === undefined || v === null) ? '—' : Number(v).toFixed(2) + 's';
+
+setInterval(() => {
+  if (jobRunning && jobStartedAt) {
+    document.getElementById('live-timer').textContent = (Date.now()/1000 - jobStartedAt).toFixed(1) + 's';
+  }
+}, 250);
+
+function pushFeed(msg, isErr=false) {
+  if (!msg) return;
+  const f = document.getElementById('live-feed');
+  const d = document.createElement('div');
+  if (isErr) d.style.color = '#fca5a5';
+  d.textContent = `[${new Date().toTimeString().slice(0,8)}] ${msg}`;
+  f.appendChild(d);
+  f.scrollTop = f.scrollHeight;
+}
+
+function setStageUI(stage, times={}) {
+  const map = { loading:'loading', text_encode:'text_encode', dit:'dit', capture_tokens:'capture_tokens', decode_vae:'decode', decode_dwd:'decode', encoding:'done', done:'done' };
+  const order = ['loading','text_encode','dit','capture_tokens','decode','done'];
+  const cur = map[stage] || '';
+  const ci = order.indexOf(cur);
+  order.forEach((st, i) => {
+    const el = document.getElementById('st-' + st);
+    if (!el) return;
+    el.classList.remove('active','done');
+    if (cur === 'done' || (ci >= 0 && i < ci)) el.classList.add('done');
+    else if (i === ci) el.classList.add('active');
+  });
+  if (times.model_load_s !== undefined) document.getElementById('t-loading').textContent = fmtS(times.model_load_s);
+  if (times.text_encode_s !== undefined) document.getElementById('t-text_encode').textContent = fmtS(times.text_encode_s);
+  if (times.dit_total_s !== undefined) document.getElementById('t-dit').textContent = fmtS(times.dit_total_s);
+  if (times.vae_decode_s !== undefined || times.dwd_decode_s !== undefined) {
+    const p = [];
+    if (times.vae_decode_s > 0) p.push('VAE ' + fmtS(times.vae_decode_s));
+    if (times.dwd_decode_s > 0) p.push('DWD ' + fmtS(times.dwd_decode_s));
+    if (p.length) document.getElementById('t-decode').textContent = p.join(' / ');
+  }
+  if (times.total_s !== undefined) document.getElementById('t-total').textContent = fmtS(times.total_s);
+}
+
+function renderRun(rec) {
+  if (!rec) return;
+  document.getElementById('selected-run-id').textContent = `${rec.run_id} (${rec.width}×${rec.height}, ${rec.num_frames}f, ${rec.sampling_steps} pasos, ${rec.adapter_mode})`;
+  const st = rec.stage_times || {}, m = rec.metrics || {}, g = rec.gpu || {};
+  document.getElementById('m-dit').textContent = fmtS(st.dit_total_s);
+  document.getElementById('m-dit-sub').textContent = `${rec.sampling_steps} pasos · ${rec.adapter_mode}`;
+  document.getElementById('m-vae').textContent = st.vae_decode_s > 0 ? fmtS(st.vae_decode_s) : '0.00s (Omitido)';
+  document.getElementById('m-dwd').textContent = st.dwd_decode_s > 0 ? fmtS(st.dwd_decode_s) : '—';
+  document.getElementById('m-speedup').textContent = m.decode_speedup_x ? `⚡ ${m.decode_speedup_x}× speedup decode` : (rec.decode_mode === 'dwd_only' ? '100% sin VAE Decoder' : 'Baseline');
+  document.getElementById('m-psnr').textContent = m.psnr_db !== undefined ? `${m.psnr_db} dB` : '—';
+  document.getElementById('m-ssim').textContent = m.ssim !== undefined ? `SSIM: ${m.ssim}` : 'Requiere A/B';
+  document.getElementById('m-lpips').textContent = m.lpips !== undefined ? `${m.lpips}` : '—';
+  document.getElementById('m-flicker').textContent = m.flicker_pred !== undefined ? `Flicker ${m.flicker_pred} vs ${m.flicker_ref}` : '—';
+  document.getElementById('m-total').textContent = fmtS(st.total_s);
+  document.getElementById('m-vram').textContent = g.vram_peak_gb ? `Pico ${g.vram_peak_gb}/${g.vram_total_gb} GB` : 'RTX 3060 12GB';
+  setStageUI('done', st);
+
+  const out = rec.outputs || {}, vg = document.getElementById('video-grid');
+  vg.innerHTML = '';
+  const cards = [];
+  if (out.compare_video_url) cards.push({ title: 'Comparativa Lado a Lado (H3 VAE vs SolH3DWDHead 0% VAE)', badge: 'A/B', url: out.compare_video_url });
+  if (out.vsr_video_url) cards.push({ title: '✨ H3-DWD + NVIDIA RTX VSR', badge: fmtS(st.rtx_vsr_s), url: out.vsr_video_url });
+  if (out.vae_video_url) cards.push({ title: 'Baseline · H3 Native Video VAE', badge: fmtS(st.vae_decode_s), url: out.vae_video_url });
+  if (out.dwd_video_url) cards.push({ title: `H3-DWD · SolH3DWDHead (${rec.adapter_mode}, 0% VAE)`, badge: fmtS(st.dwd_decode_s), url: out.dwd_video_url });
+  cards.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'video-card';
+    d.innerHTML = `<h3><span>${c.title}</span><span class="pill info">${c.badge}</span></h3><video controls loop playsinline src="${c.url}"></video>`;
+    vg.appendChild(d);
+  });
+}
+
+async function refreshAll() {
+  const [sr, br, lr] = await Promise.all([fetch('/api/status').then(r=>r.json()), fetch('/api/benchmarks').then(r=>r.json()), fetch('/api/logs').then(r=>r.json())]);
+  if (sr.gpu) document.getElementById('pill-gpu').textContent = `GPU: ${sr.gpu.vram_used_gb}/${sr.gpu.vram_total_gb} GB (pico ${sr.gpu.vram_peak_gb} GB)`;
+  document.getElementById('pill-h3').textContent = sr.h3_loaded ? `H3 Pruned: cargado (${sr.active_adapter})` : 'H3 Pruned: en espera';
+  document.getElementById('btn-gen').disabled = !!sr.job.running;
+
+  benchmarksCache = br.benchmarks || [];
+  const tb = document.getElementById('bench-body');
+  if (!benchmarksCache.length) {
+    tb.innerHTML = '<tr><td colspan="9" style="color:var(--muted);">Aún no hay benchmarks de MiniMax-H3.</td></tr>';
+  } else {
+    tb.innerHTML = benchmarksCache.map((r, i) => {
+      const st = r.stage_times || {}, m = r.metrics || {};
+      const q = m.psnr_db !== undefined ? `${m.psnr_db} dB / ${m.ssim} / ${m.lpips}` : '—';
+      return `<tr onclick="renderRun(benchmarksCache[${i}])"><td><b>${r.run_id}</b></td><td>${r.decode_mode} · ${r.adapter_mode}</td><td>${r.width}×${r.height} · ${r.num_frames}f (${r.sampling_steps}p)</td><td>${fmtS(st.dit_total_s)}</td><td>${fmtS(st.vae_decode_s)}</td><td>${fmtS(st.dwd_decode_s)}</td><td>${m.decode_speedup_x ? m.decode_speedup_x+'×' : '—'}</td><td>${q}</td><td><b>${fmtS(st.total_s)}</b></td></tr>`;
+    }).join('');
+    if (!document.getElementById('video-grid').children.length) renderRun(benchmarksCache[0]);
+  }
+  document.getElementById('log-box').textContent = lr.text || 'Sin logs aún.';
+}
+
+function handleEvent(ev) {
+  if (!ev || ev.stage === 'heartbeat') return;
+  if (ev.progress_pct !== undefined) {
+    document.getElementById('progress-bar').style.width = ev.progress_pct + '%';
+    document.getElementById('live-pct').textContent = ev.progress_pct + '%';
+  }
+  if (ev.message) {
+    document.getElementById('live-message').textContent = ev.message;
+    pushFeed(ev.message, ev.stage === 'error');
+  }
+  const b = document.getElementById('act-badge'), t = document.getElementById('act-text');
+  if (ev.stage === 'done') {
+    jobRunning = false; b.className = 'activity-badge done'; t.textContent = 'COMPLETADO';
+    if (ev.record) renderRun(ev.record);
+    refreshAll();
+  } else if (ev.stage === 'error') {
+    jobRunning = false; b.className = 'activity-badge error'; t.textContent = 'ERROR';
+    refreshAll();
+  } else {
+    jobRunning = true; if (!jobStartedAt) jobStartedAt = Date.now()/1000;
+    b.className = 'activity-badge running'; t.textContent = 'EN EJECUCIÓN · ' + ev.stage.toUpperCase();
+  }
+  setStageUI(ev.stage, ev.stage_times || {});
+  if (ev.preview_url) {
+    const img = document.getElementById('live-preview-img');
+    img.src = ev.preview_url + '?t=' + Date.now(); img.style.display = 'block';
+    document.getElementById('preview-empty').style.display = 'none';
+    const strip = document.getElementById('step-strip');
+    const d = document.createElement('div'); d.className = 'step-thumb';
+    d.innerHTML = `<img src="${ev.preview_url}"><div>Paso ${ev.step}/${ev.total_steps} (${ev.step_s}s)</div>`;
+    strip.appendChild(d);
+  }
+}
+
+async function startGenerate() {
+  const [w, h] = document.getElementById('resolution').value.split('x').map(Number);
+  document.getElementById('step-strip').innerHTML = '';
+  jobStartedAt = Date.now()/1000;
+  const body = {
+    prompt: document.getElementById('prompt').value,
+    decode_mode: document.getElementById('decode_mode').value,
+    adapter_mode: document.getElementById('adapter_mode').value,
+    width: w, height: h,
+    num_frames: Number(document.getElementById('num_frames').value),
+    sampling_steps: Number(document.getElementById('sampling_steps').value),
+    seed: Number(document.getElementById('seed').value),
+    rtx_vsr_scale: Number(document.getElementById('rtx_vsr_scale').value),
+    tag: document.getElementById('tag').value.trim(),
+  };
+  const r = await fetch('/api/generate', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  if (!r.ok) alert((await r.json()).detail || 'Error');
+  else refreshAll();
+}
+
+async function unloadModel() { await fetch('/api/unload', { method:'POST' }); refreshAll(); }
+
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = (e) => { try { handleEvent(JSON.parse(e.data)); } catch {} };
+  es.onerror = () => { es.close(); setTimeout(connectSSE, 3000); };
+}
+connectSSE();
+refreshAll();
+setInterval(refreshAll, 5000);
+</script>
+</body>
+</html>

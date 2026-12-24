@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniMax H3 Pruned 4-Step DWD — Informe técnico</title>
+<style>
+@page { size: A4; margin: 17mm 17mm 18mm; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #172033; background: #fff; font: 10pt/1.48 Arial, sans-serif; }
+h1,h2,h3 { color: #102a43; line-height: 1.17; margin: 0 0 10px; }
+h1 { font-size: 30pt; letter-spacing: -.6px; }
+h2 { font-size: 18pt; border-bottom: 2px solid #2b6cb0; padding-bottom: 6px; margin-top: 4px; }
+h3 { font-size: 12pt; color: #1f4e79; margin-top: 16px; }
+p { margin: 7px 0; }
+ul,ol { margin: 6px 0 8px 20px; padding: 0; }
+li { margin: 3px 0; }
+code { font: 8.5pt/1.35 "DejaVu Sans Mono", monospace; background: #f0f4f8; padding: 1px 3px; border-radius: 2px; }
+a { color: #1d5c93; text-decoration: none; }
+.cover { min-height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+.eyebrow { text-transform: uppercase; color: #3478aa; letter-spacing: 2px; font-size: 9pt; font-weight: bold; }
+.subtitle { color: #486581; font-size: 15pt; max-width: 165mm; margin: 15px 0 28px; }
+.hero { border-left: 5px solid #2b6cb0; background: #eff6fc; padding: 14px 17px; font-size: 12pt; margin: 12px 0; }
+.meta { color: #627d98; font-size: 9pt; margin-top: 34px; }
+.page { page-break-before: always; }
+.callout { background: #fff9e8; border-left: 4px solid #d69e2e; padding: 10px 13px; margin: 12px 0; }
+.success { background: #edfdf5; border-left-color: #319795; }
+.danger { background: #fff0f0; border-left-color: #c53030; }
+.muted { color: #627d98; font-size: 9pt; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 8.4pt; }
+th { background: #e8f1f8; color: #173b57; text-align: left; }
+th,td { border: 1px solid #cbd5e0; padding: 6px 7px; vertical-align: top; }
+.metric { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 12px 0; }
+.metric div { border: 1px solid #cbd5e0; border-radius: 5px; padding: 10px; background: #f8fafc; }
+.metric b { display: block; color: #1f4e79; font-size: 16pt; }
+.diagram { border: 1px solid #cbd5e0; border-radius: 6px; padding: 12px; margin: 14px 0; background: #f8fafc; }
+.diagram svg { width: 100%; height: auto; }
+.equation { font-family: "DejaVu Sans Mono", monospace; background: #f2f6fa; border: 1px solid #d5e1ea; padding: 9px; margin: 7px 0; font-size: 9pt; }
+.small { font-size: 8.5pt; }
+.footer { position: fixed; bottom: -11mm; left: 0; right: 0; color: #829ab1; font-size: 8pt; border-top: 1px solid #d9e2ec; padding-top: 4px; }
+</style>
+</head>
+<body>
+<div class="footer">MiniMax H3 Pruned 4-Step DWD · Informe técnico de investigación local · 24 dic 2026</div>
+
+<section class="cover">
+  <div class="eyebrow">Informe técnico · Decoding Without a Decoder</div>
+  <h1>MiniMax H3 Pruned<br>4-Step DWD</h1>
+  <div class="subtitle">Predicción directa de píxeles a partir de tokens del DiT con la cabeza DWD de pi-H3, sobre el transformer original H3 Fused Turbo de cuatro pasos.</div>
+  <div class="hero"><b>Resultado medido:</b> a 864×480, el decode DWD tomó 4.215 s frente a 54.820 s del VAE nativo (13.01× en la etapa de decode); a 1280×704, 8.819 s frente a 85.206 s (9.66×). Ambos son tiempos de decode, no speedups de generación completa.</div>
+  <div class="callout"><b>Alcance técnico preciso.</b> La ruta exitosa conserva intacto el DiT H3 Fused Turbo y no aplica el LoRA/AdaLN completo de pi-H3. Sí reutiliza los 107 tensores de normalización y pixel-refiner de <code>SolH3DWDHead</code> del adapter oficial pi-H3 de cuatro pasos. Es una transferencia de la cabeza DWD a H3 Fused Turbo; no es una cabeza entrenada desde cero ni un resultado independiente de pi-H3.</div>
+  <div class="meta">Experimentos archivados: 22–23 dic 2026 · Hardware: RTX 3060 12 GB · H3: 20B INT8 ConvRot · Runtime: Feyman Engine + MMGP Profile 4<br>Repositorio de evidencia: <code>results/benchmarks.jsonl</code> · Sin checkpoints de modelos incluidos</div>
+</section>
+
+<section class="page">
+  <h2>1. Resumen y contribución</h2>
+  <p>Este trabajo comprobó una ruta de decodificación directa para <b>MiniMax H3 Pruned Fused Turbo, en su schedule de 4 pasos</b>. El sistema captura los tokens de video que produce la última capa del DiT, conserva la fila de curva temporal usada por el paso final y aplica un pixel refiner DWD sin ejecutar el decoder de video VAE.</p>
+  <p>La contribución de ingeniería fue adaptar y estabilizar la inferencia de <code>SolH3DWDHead</code> en el runtime de H3 Pruned Fused Turbo: captura de tokens en el orden correcto, precisión BF16 estable, chunks temporales acotados y una calibración RGB específica para el rango de salida Turbo.</p>
+  <div class="metric">
+    <div><b>13.01×</b>speedup de decode, 480p</div>
+    <div><b>9.66×</b>speedup de decode, 720p</div>
+    <div><b>26.628 dB</b>PSNR A/B, 480p</div>
+    <div><b>27.204 dB</b>PSNR A/B, 720p</div>
+  </div>
+  <h3>Qué significa “head_only”</h3>
+  <p><code>head_only</code> describe el estado del transformer: el H3 Fused Turbo corre sin las 50 modificaciones AdaLN y sin los hooks LoRA de pi-H3. La cabeza DWD, en cambio, sí se inicializa desde <code>pi_h3_4step_dwd_adapter</code>. El contraste <code>pi_h3_4step</code> activa también la adaptación completa del DiT. El estudio, por tanto, mide compatibilidad del head transferido con H3 Fused Turbo y no una nueva destilación DWD de MiniMax H3.</p>
+  <div class="callout success"><b>Conclusión reproducible:</b> con la calibración de salida Turbo y la captura BF16 estable, la ruta head-only produjo un clip 720p sin VAE de video y una comparación A/B con calidad cercana al decode nativo en las métricas registradas.</div>
+  <p class="muted">La investigación es experimental: los benchmarks disponibles usan un prompt y seed principales, no constituyen una evaluación estadística de generalización sobre un conjunto amplio de prompts.</p>
+</section>
+
+<section class="page">
+  <h2>2. Pesos, runtime y procedencia</h2>
+  <table>
+    <tr><th>Componente</th><th>Archivo exacto de la ejecución</th><th>Función</th></tr>
+    <tr><td>DiT H3 Pruned Fused Turbo</td><td><code>minimax_h3_fused_refdelta_r1024_turbo8_mystic07_int8_convrot.safetensors</code></td><td>Transformer de video/audio, cuantizado INT8 ConvRot; cuatro pasos.</td></tr>
+    <tr><td>Encoder Qwen3-VL 32B</td><td><code>minimax_h3/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors</code></td><td>Codificación del prompt, ruta NVFP4/AWQ.</td></tr>
+    <tr><td>VAE de video H3</td><td><code>minimax_h3/vae/minimax_h3_video_vae_int8_convrot.safetensors</code></td><td>Referencia de decode nativo en A/B; no se usa en la ruta DWD-only.</td></tr>
+    <tr><td>VAE de audio H3</td><td><code>minimax_h3/vae/minimax_h3_audio_vae_fp32.safetensors</code></td><td>Componente de audio del modelo H3 multimodal.</td></tr>
+    <tr><td>Adapter pi-H3 DWD 4-step</td><td><code>pi-H3/pi_h3_4step_dwd_adapter/diffusion_pytorch_model.safetensors</code></td><td>En <code>head_only</code>, aporta solo los pesos <code>dwd_norm_out</code> y <code>dwd_pixel_refiner</code>; en modo control puede aportar además el overlay DiT completo.</td></tr>
+  </table>
+  <p>La carga observada se integró en Feyman Engine con MMGP Profile 4, <code>pinnedMemory=False</code>, transformer con presupuesto de 7 GB y encoder con 3.5 GB. El host tenía una RTX 3060 con 12.49 GB reportados. No se han añadido los pesos H3, encoder, VAEs, adapter pi-H3 ni caches latentes al paquete.</p>
+  <div class="callout"><b>Licencias:</b> los adapters pi-H3 son derivados de MiniMax H3 y se distribuyen bajo la MiniMax H3 Community License. El código de LakonLab es Apache-2.0; esa licencia no sustituye la licencia de los pesos. Ver <code>NOTICE</code> y <code>THIRD_PARTY_NOTICES.md</code>.</div>
+</section>
+
+<section class="page">
+  <h2>3. Captura de tokens en el último DiT</h2>
+  <p>El hook envuelve <code>MiniMaxH3Transformer.forward</code> y <code>final_layer.forward</code>. Antes de que <code>final_layer</code> normalice y proyecte los estados, selecciona los índices de video con <code>video_indices</code>, retira las filas de video condicionadas y restaura el orden de generación con <code>target_video_inverse_order</code> cuando el pipeline lo proporciona.</p>
+  <div class="equation">h_pre_norm ∈ BF16[B, N_video, 5376] &nbsp;&nbsp; curve_row ∈ FP32[1, 8]</div>
+  <p><code>curve_row</code> se obtiene mapeando el último índice de video al intervalo correcto dentro de <code>timestep_runs</code>. La captura ocurre en cada llamada del DiT y el runner conserva la captura de la última llamada del schedule, que es la que se entrega a DWD. El buffer de tokens se desacopla del grafo y se copia a CPU en BF16; la curva se conserva en FP32.</p>
+  <div class="diagram">
+   <svg viewBox="0 0 760 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo de tokens DWD">
+    <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#3977a8"/></marker></defs>
+    <g font-family="Arial" font-size="14" text-anchor="middle">
+     <rect x="12" y="50" width="128" height="72" rx="8" fill="#dbeafe" stroke="#3977a8"/><text x="76" y="78" fill="#123">H3 Fused Turbo</text><text x="76" y="100" fill="#123">4 DiT steps</text>
+     <rect x="174" y="50" width="128" height="72" rx="8" fill="#e6fffa" stroke="#319795"/><text x="238" y="78" fill="#123">Final-layer hook</text><text x="238" y="100" fill="#123">h + curve</text>
+     <rect x="337" y="50" width="128" height="72" rx="8" fill="#fefcbf" stroke="#b7791f"/><text x="401" y="78" fill="#123">DWD normalization</text><text x="401" y="100" fill="#123">scale / shift</text>
+     <rect x="500" y="50" width="112" height="72" rx="8" fill="#e9d8fd" stroke="#805ad5"/><text x="556" y="78" fill="#123">8 Sol blocks</text><text x="556" y="100" fill="#123">window refiner</text>
+     <rect x="648" y="50" width="100" height="72" rx="8" fill="#c6f6d5" stroke="#38a169"/><text x="698" y="78" fill="#123">RGB pixels</text><text x="698" y="100" fill="#123">VAE bypass</text>
+     <path d="M140 86 H169 M302 86 H332 M465 86 H495 M612 86 H643" stroke="#3977a8" stroke-width="3" marker-end="url(#arrow)"/>
+     <text x="380" y="158" fill="#486581" font-size="12">Misma salida latente para medir H3 VAE y DWD en modo A/B</text>
+    </g>
+   </svg>
+  </div>
+  <h3>Forma espacial y temporal observada</h3>
+  <table><tr><th>Salida</th><th>Token grid</th><th>Resolución reconstruida</th><th>Frames solicitados</th></tr>
+   <tr><td>480p benchmark</td><td><code>[37, 15, 27]</code></td><td><code>32×15 = 480</code>; <code>32×27 = 864</code></td><td>124</td></tr>
+   <tr><td>720p benchmark</td><td><code>[37, 22, 40]</code></td><td><code>32×22 = 704</code>; <code>32×40 = 1280</code></td><td>124</td></tr>
+  </table>
+</section>
+
+<section class="page">
+  <h2>4. Arquitectura del pixel refiner DWD</h2>
+  <p>El head recibe los estados de dimensión 5376 de MiniMax H3 y la curva temporal final. La transformación interna reproduce el formato de la cabeza de pi-H3:</p>
+  <ol>
+    <li>Calcula <code>e = Linear(SiLU(curve_row))</code> y separa <code>scale, shift</code>.</li>
+    <li>Normaliza tokens en FP32 y aplica <code>h_mod = LayerNorm(h) × (1 + scale) + shift</code>; vuelve a BF16 para el refiner.</li>
+    <li><code>feature_expand: 5376 → 4×2048</code> expande cada token a una cuadrícula espacial 2×2 de vectores de dimensión 2048.</li>
+    <li>Aplica ocho bloques Sol, con 32 cabezas de 64 canales, FFN SwiGLU de 8192, RoPE 3D y atención local/global sobre ventanas temporoespaciales.</li>
+    <li>Usa proyecciones distintas para el primer frame del bloque y los frames restantes; cada bloque temporal de cinco tokens produce 17 frames RGB.</li>
+  </ol>
+  <p>Las dimensiones cuadran con las salidas anotadas: cada eje espacial de tokens se expande por 2 sub-tokens y cada patch de píxel mide 16, por lo que la escala espacial total es 32×. Para T=37, siete bloques completos producen 7×17=119 frames y la cola restante aporta cinco, totalizando 124 frames tensoriales.</p>
+  <h3>Chunking de memoria</h3>
+  <p>El runner llama <code>decode_tokens(..., max_blocks_per_chunk=2)</code>. El decoder establece un chunk temporal de <code>max(5, 2×5)=10</code> posiciones latentes; calcula atención y RGB por chunk y libera memoria CUDA entre chunks. En el grid temporal T=37 se procesan cuatro chunks. Así el refiner no exige mantener toda la activación de los 124 frames en GPU.</p>
+  <h3>Autocast y FlashAttention</h3>
+  <p>Un intento falló porque el contexto externo del H3 VAE promovía operandos BF16/FP16 y FlashAttention recibió FP32. La ruta DWD final envuelve la inferencia con <code>torch.autocast(device_type="cuda", enabled=False)</code>; las proyecciones de normalización se calculan explícitamente en FP32 y el refiner opera en BF16. Esta decisión conserva el rango amplio de los tokens H3 y evita overflow de FP16 visto durante las capturas.</p>
+</section>
+
+<section class="page">
+  <h2>5. Calibración de color y modos de ejecución</h2>
+  <p>El primer head-only A/B produjo una imagen con negros levantados y error de color: <b>6.710 dB PSNR</b>. El problema no era que el VAE se siguiera llamando en la rama DWD; era el mapeo entre la distribución RGB aprendida por el head de pi-H3 y el rango de estados de salida del H3 Fused Turbo.</p>
+  <p>Se calibró una transformación afín por canal posterior a la salida RGB normalizada:</p>
+  <div class="equation">rgb_calibrated = clamp(rgb_head × gain + bias, 0, 1)<br>gain = (0.442, 0.433, 0.437) &nbsp; bias = (0.575, 0.545, 0.455)</div>
+  <p>La calibración se aplica únicamente a <code>adapter_mode="head_only"</code>, sin coste medible de kernel adicional. Las constantes son empíricas para H3 Pruned Fused Turbo, no una calibración universal para H3 base, otros samplers o versiones del adapter.</p>
+  <table>
+   <tr><th>Modo</th><th>DiT H3</th><th>VAE video</th><th>SolH3DWDHead</th><th>Uso</th></tr>
+   <tr><td><code>dwd_only/head_only</code></td><td>H3 Fused Turbo original, 4 steps</td><td>No</td><td>Sí, calibración Turbo</td><td>Producción DWD</td></tr>
+   <tr><td><code>ab_compare/head_only</code></td><td>Una generación compartida</td><td>Sí, rama de referencia</td><td>Sí, misma captura de h</td><td>Medición de calidad y tiempo</td></tr>
+   <tr><td><code>ab_compare/pi_h3_4step</code></td><td>LoRA/AdaLN pi-H3 completo</td><td>Sí</td><td>Sí, mapping nativo de pi-H3</td><td>Control exploratorio</td></tr>
+  </table>
+  <div class="callout"><b>Nota de interpretación:</b> en el modo de adapter completo cambian tanto el estado del DiT como el mapping RGB del head. El resultado de ese modo no aísla el efecto del LoRA frente a head-only.</div>
+</section>
+
+<section class="page">
+  <h2>6. Protocolo y resultados A/B</h2>
+  <p>Los modos A/B ejecutan una sola generación H3, capturan sus tokens finales y decodifican la misma muestra con el VAE nativo y con DWD. Las métricas de video comparan los frames de ambas salidas en la región común. PSNR y MAE/RMSE se calculan en RGB normalizado; SSIM se promedia sobre hasta 16 frames muestreados; LPIPS sobre hasta 10. El speedup de decode es <code>t_VAE / t_DWD</code>.</p>
+  <p><b>Prompts de las dos filas finales:</b> 480p, seed 42: “A cinematic medium shot of a sleek red vintage sports car driving along a sunlit coastal highway at golden hour, ocean waves crashing below the cliffs, warm sunlight glinting off the hood, crisp detail and realistic engine hum.” 720p, seed 42: “A cinematic medium shot of a golden retriever running along a sunlit Pacific beach at sunset, ocean waves splashing in slow motion, warm golden light reflecting on wet sand, crisp natural detail and ocean surf sound.”</p>
+  <table>
+   <tr><th>Run final</th><th>Resolución</th><th>VAE</th><th>DWD</th><th>Ratio</th><th>PSNR</th><th>SSIM</th><th>LPIPS</th><th>VRAM pico</th></tr>
+   <tr><td><code>20261223_111031_d5b72e</code></td><td>864×480</td><td>54.820 s</td><td>4.215 s</td><td><b>13.01×</b></td><td>26.628</td><td>0.8915</td><td>0.0802</td><td>7.79 GB</td></tr>
+   <tr><td><code>20261223_002551…04</code></td><td>1280×704</td><td>85.206 s</td><td>8.819 s</td><td><b>9.66×</b></td><td>27.204</td><td>0.8741</td><td>0.1096</td><td>8.21 GB</td></tr>
+  </table>
+  <p>El DWD-only 720p run registró 8.996 s en el head y <code>vae_decode_s=0</code>; el DWD-only 480p run registró 4.226 s con <code>vae_decode_s=0</code>. Un run 720p usó seed 77; los A/B de tabla usan seed 42. Los tiempos de generación DiT no se incluyen en la razón de speedup de decode.</p>
+  <h3>Artefactos</h3>
+  <ul>
+   <li><code>artifacts/ab-compare-480p.mp4</code>: comparación A/B final a 24 fps, 5.1667 s; el contenedor side-by-side mide 1284×356. Las métricas se calcularon antes de esa composición, sobre los frames nativos 864×480.</li>
+   <li><code>artifacts/dwd-only-720p.mp4</code>: salida DWD sola, 1280×704 a 24 fps, 5.1667 s, 123 frames codificados.</li>
+  </ul>
+  <p class="muted">El request histórico dice 124 frames; FFprobe informa 123 frames de video (5.125 s) dentro de ambos MP4. El contenedor dura 5.166656 s por el stream AAC mono a 32 kHz. El tensor H3/DWD usa los 124 frames anotados en el benchmark. El mux/encoder de salida dejó una unidad menos en ambos artefactos seleccionados.</p>
+</section>
+
+<section class="page">
+  <h2>7. Historia de iteraciones y errores</h2>
+  <table>
+   <tr><th>Etapa</th><th>Medición / error</th><th>Diagnóstico</th><th>Cambio</th></tr>
+   <tr><td>Primer head-only A/B, 480p</td><td>PSNR 6.710 dB; LPIPS 1.0005</td><td>Salida de color gris levantada por diferencia entre la calibración pi-H3 y H3 Fused Turbo.</td><td>Medir curva RGB de Turbo y añadir gain/bias por canal.</td></tr>
+   <tr><td>Intento de preservar VRAM, BF16</td><td>RuntimeError: FlashAttention solo acepta FP16/BF16; llamada recibió tipo promovido</td><td>Autocast FP16 externo envolvía la sustitución de decode.</td><td>Deshabilitar autocast en DWD; conservar FP32 en modulación y BF16 en el refiner.</td></tr>
+   <tr><td>BF16 estable inicial</td><td>PSNR 17.777 dB; SSIM 0.7627</td><td>Captura finita, pero calibración de output todavía no estaba ajustada.</td><td>Calibración de color específica del modo fused_turbo.</td></tr>
+   <tr><td>480p calibrado</td><td>PSNR 26.673 dB; SSIM 0.8903</td><td>Recupera acuerdo de luminancia/color con el H3 VAE de referencia.</td><td>Validación a resolución 720p y repetición de A/B.</td></tr>
+   <tr><td>720p A/B</td><td>PSNR 27.204 dB; DWD 8.819 s; 9.66× decode.</td><td>La ruta directa funciona a 1280×704 dentro de 8.21 GB de VRAM pico en el run.</td><td>Run DWD-only y repetición final a 480p.</td></tr>
+   <tr><td>A/B final 480p</td><td>PSNR 26.628 dB; DWD 4.215 s; 13.01× decode.</td><td>Repetición final con peak VRAM 7.79 GB.</td><td>Se conserva como resultado resumen.</td></tr>
+  </table>
+  <p>Los nueve registros originales aparecen en <code>results/benchmarks.jsonl</code>, incluidos el run con error de calidad, el control pi-H3 completo y las corridas DWD-only. Los logs brutos y sus paths locales se excluyeron del repo para no publicar rutas de la máquina ni trazas internas.</p>
+</section>
+
+<section class="page">
+  <h2>8. Límites, validez y alcance</h2>
+  <ul>
+   <li><b>Dependencia de transferencia:</b> el pixel-refiner no se entrenó desde cero para MiniMax H3; los pesos proceden del adapter oficial pi-H3. El resultado valida transferencia operacional del head con el backbone Fused Turbo, no independencia científica respecto a pi-H3.</li>
+   <li><b>Calibración específica:</b> los gain/bias RGB son constantes empíricas ajustadas con los casos disponibles. Deben revalidarse al cambiar el checkpoint H3, pasos, sampler, adapter o resolución.</li>
+   <li><b>Generalización:</b> las comparaciones finales cubren dos escenas (auto a 480p y perro a 720p), ambas con seed 42; el set no basta para sostener calidad general sobre dominios variados.</li>
+   <li><b>Métricas de imagen:</b> PSNR/SSIM/LPIPS comparan contra el H3 VAE, que funciona como referencia operacional y no como ground truth perceptual. La similitud numérica con el VAE no garantiza preferencia humana.</li>
+   <li><b>Coste total:</b> la aceleración reportada excluye DiT, carga del modelo, encoding del prompt, audio y mux. Solo mide la sustitución del video VAE decoder.</li>
+   <li><b>GPU:</b> una RTX 3060 12 GB; tiempos no generalizables a otras GPU, drivers o builds de FlashAttention.</li>
+   <li><b>Artefactos:</b> los MP4 incluidos demuestran la ruta y la comparación, no reemplazan el modelo o los checkpoints necesarios para repetir el experimento.</li>
+  </ul>
+  <div class="callout success"><b>Lectura correcta:</b> la evidencia muestra que la cabeza DWD transferida puede decodificar tokens H3 Pruned Fused Turbo 4-step sin llamar al video VAE y aproximarse a la salida del VAE en el A/B archivado. No demuestra entrenamiento DWD de H3 desde cero, ni speedup de 13× de todo el pipeline, ni equivalencia perceptual universal.</div>
+</section>
+
+<section class="page">
+  <h2>9. Reproducción, software y pruebas</h2>
+  <h3>Configuración</h3>
+  <p>Los pesos se mantienen externos en una instalación autorizada de Feyman Engine. <code>config.py</code> ahora permite rutas portables con <code>FEYMAN_ENGINE_APP</code>, <code>FEYMAN_PYTHON</code>, <code>H3_DWD_CKPTS_DIR</code>, <code>H3_PRUNED_CKPT</code>, <code>H3_TEXT_ENCODER_AWQ</code>, <code>H3_VIDEO_VAE</code>, <code>H3_AUDIO_VAE</code>, <code>PI_H3_4STEP_ADAPTER</code> y otros overrides.</p>
+  <h3>Verificaciones incluidas</h3>
+  <p>El conjunto <code>unittest</code> ejecutado valida nueve casos:</p>
+  <ol>
+   <li>selección de tokens generados y curva final por el hook;</li>
+   <li>modo capture desactivado/reset;</li>
+   <li>conteo de posiciones válidas tras padding temporal/espacial;</li>
+   <li>forma y finitud de RoPE;</li>
+   <li>unicidad y completitud de los nueve benchmark records;</li>
+   <li>recalculo de ratios 13.01× y 9.66× a partir de los tiempos de decode;</li>
+   <li>comprobación de que los tres registros DWD-only tienen VAE=0 y DWD&gt;0;</li>
+   <li>presencia de los dos vídeos de evidencia seleccionados;</li>
+   <li>ausencia de pesos y cachés de latentes en el paquete.</li>
+  </ol>
+  <div class="equation">python -m unittest discover -s tests -v<br>Ran 9 tests · OK</div>
+  <p>Estos tests son CPU-safe y no inicializan H3 ni lanzan generación. Las mediciones GPU de este informe son evidencia archivada en JSONL, no resultados fabricados por los tests.</p>
+  <h3>Referencias</h3>
+  <ol class="small">
+   <li>Chen et al. (2026), <a href="https://arxiv.org/abs/2611.22287">Decoding Without a Decoder: Direct Pixel Prediction from Diffusion Transformers</a>.</li>
+   <li><a href="https://github.com/Lakonik/LakonLab">Lakonik/LakonLab</a>, implementación oficial de pi-H3; código Apache-2.0.</li>
+   <li><a href="https://huggingface.co/Lakonik/pi-H3">Lakonik/pi-H3</a>, adapter card y licencia comunitaria de MiniMax H3.</li>
+  </ol>
+  <p class="muted">Licencias asociadas: <code>licenses/MINIMAX_H3_COMMUNITY_LICENSE.md</code> para los materiales H3/pi-H3 y <code>licenses/LAKONLAB_APACHE_2.0.txt</code> para el código Apache-2.0 referenciado. Informe generado desde el código y los benchmarks guardados en este paquete. Revisión del experimento: 24 dic 2026.</p>
+</section>
+</body>
+</html>
